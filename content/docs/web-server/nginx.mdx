@@ -173,3 +173,10 @@ sudo systemctl reload nginx
 <Callout type="warning">
 Pastikan path `fastcgi_pass` sesuai dengan versi PHP yang kamu gunakan (contoh: `php8.5-fpm.sock`).
 </Callout>
+
+## 🛠️ Memberi hak akses ke www-data
+
+```bash
+sudo chmod -R 755 /var/www/domain_name.site
+sudo chown -R www-data:www-data /var/www/domain_name.site
+```
