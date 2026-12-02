@@ -180,3 +180,299 @@ Pastikan path `fastcgi_pass` sesuai dengan versi PHP yang kamu gunakan (contoh: 
 sudo chmod -R 755 /var/www/domain_name.site
 sudo chown -R www-data:www-data /var/www/domain_name.site
 ```
+
+---
+
+## 🔄 Konfigurasi Virtual Host dengan Reverse Proxy
+
+Reverse proxy digunakan untuk meneruskan request dari Nginx ke aplikasi backend yang berjalan di port tertentu (seperti Node.js, Python, Go, dll).
+
+### Proxy ke Aplikasi Backend (Node.js/Express)
+
+Contoh konfigurasi untuk aplikasi yang berjalan di `localhost:3000`:
+
+```nginx title="/etc/nginx/sites-available/app.domain.com"
+# Redirect HTTP ke HTTPS
+server {
+    listen 80;
+    listen [::]:80;
+    server_name app.domain.com;
+
+    return 301 https://$host$request_uri;
+}
+
+# Server HTTPS dengan Reverse Proxy
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name app.domain.com;
+
+    # SSL Certificate
+    ssl_certificate /etc/nginx/ssl/app.domain.com/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/app.domain.com/privkey.key;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers on;
+
+    # Security Headers
+    add_header X-Frame-Options "SAMEORIGIN";
+    add_header X-Content-Type-Options "nosniff";
+    add_header X-XSS-Protection "1; mode=block";
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+    # Logging
+    access_log /var/log/nginx/app.domain.com-access.log;
+    error_log /var/log/nginx/app.domain.com-error.log;
+
+    # Proxy ke aplikasi backend
+    location / {
+        proxy_pass http://localhost:3000;
+        proxy_http_version 1.1;
+        
+        # Headers untuk preserve client info
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Port $server_port;
+
+        # WebSocket support (jika diperlukan)
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+
+        # Timeout settings
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 60s;
+        proxy_read_timeout 60s;
+    }
+}
+```
+
+### Proxy dengan Multiple Backends (Load Balancing)
+
+Untuk mendistribusikan traffic ke beberapa instance aplikasi:
+
+```nginx title="/etc/nginx/sites-available/app.domain.com"
+# Definisi upstream (backend servers)
+upstream backend_app {
+    # Metode load balancing: least_conn, ip_hash, atau round-robin (default)
+    least_conn;
+    
+    server 127.0.0.1:3000 max_fails=3 fail_timeout=30s;
+    server 127.0.0.1:3001 max_fails=3 fail_timeout=30s;
+    server 127.0.0.1:3002 max_fails=3 fail_timeout=30s;
+}
+
+server {
+    listen 80;
+    server_name app.domain.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name app.domain.com;
+
+    ssl_certificate /etc/nginx/ssl/app.domain.com/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/app.domain.com/privkey.key;
+
+    location / {
+        proxy_pass http://backend_app;
+        proxy_http_version 1.1;
+        
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+```
+
+### Proxy dengan Static Assets + API Backend
+
+Kombinasi serve static files dan proxy untuk API:
+
+```nginx title="/etc/nginx/sites-available/fullstack.domain.com"
+server {
+    listen 443 ssl http2;
+    server_name fullstack.domain.com;
+
+    ssl_certificate /etc/nginx/ssl/fullstack.domain.com/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/fullstack.domain.com/privkey.key;
+
+    # Root directory untuk static files (Frontend)
+    root /var/www/fullstack.domain.com/dist;
+    index index.html;
+
+    # Serve static files dengan caching
+    location / {
+        try_files $uri $uri/ /index.html;
+        
+        # Cache static assets
+        location ~* \.(jpg|jpeg|png|gif|ico|css|js|svg|woff|woff2|ttf|eot)$ {
+            expires 1y;
+            add_header Cache-Control "public, immutable";
+        }
+    }
+
+    # Proxy API requests ke backend
+    location /api/ {
+        proxy_pass http://localhost:4000/;
+        proxy_http_version 1.1;
+        
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Disable buffering untuk streaming responses
+        proxy_buffering off;
+    }
+
+    # WebSocket endpoint (jika ada)
+    location /ws {
+        proxy_pass http://localhost:4000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+    }
+}
+```
+
+### Proxy dengan Docker Container
+
+Untuk aplikasi yang berjalan di Docker container:
+
+```nginx title="/etc/nginx/sites-available/docker-app.domain.com"
+server {
+    listen 80;
+    server_name docker-app.domain.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name docker-app.domain.com;
+
+    ssl_certificate /etc/nginx/ssl/docker-app.domain.com/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/docker-app.domain.com/privkey.key;
+
+    # Proxy ke Docker container
+    location / {
+        # Gunakan nama container atau IP internal Docker
+        proxy_pass http://app-container:8080;
+        # Atau gunakan Docker network IP
+        # proxy_pass http://172.17.0.2:8080;
+        
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Increase timeouts untuk aplikasi yang lambat
+        proxy_connect_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_read_timeout 300s;
+    }
+}
+```
+
+### Proxy dengan Custom Headers & Rate Limiting
+
+Konfigurasi advanced dengan rate limiting dan custom headers:
+
+```nginx title="/etc/nginx/sites-available/api.domain.com"
+# Rate limiting zone
+limit_req_zone $binary_remote_addr zone=api_limit:10m rate=10r/s;
+
+server {
+    listen 443 ssl http2;
+    server_name api.domain.com;
+
+    ssl_certificate /etc/nginx/ssl/api.domain.com/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/api.domain.com/privkey.key;
+
+    # Security headers
+    add_header X-Frame-Options "DENY";
+    add_header X-Content-Type-Options "nosniff";
+    add_header X-XSS-Protection "1; mode=block";
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    location / {
+        # Rate limiting: 10 req/sec, burst 20
+        limit_req zone=api_limit burst=20 nodelay;
+
+        proxy_pass http://localhost:5000;
+        proxy_http_version 1.1;
+        
+        # Standard proxy headers
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Custom headers
+        proxy_set_header X-Request-ID $request_id;
+        
+        # Hide backend server info
+        proxy_hide_header X-Powered-By;
+        proxy_hide_header Server;
+
+        # Timeout
+        proxy_connect_timeout 30s;
+        proxy_send_timeout 30s;
+        proxy_read_timeout 30s;
+    }
+}
+```
+
+## 🔧 Troubleshooting Proxy
+
+### Cek Status Backend
+
+```bash
+# Cek apakah aplikasi backend berjalan
+sudo netstat -tulpn | grep :3000
+
+# Atau gunakan ss
+sudo ss -tlnp | grep :3000
+
+# Test koneksi lokal
+curl http://localhost:3000
+```
+
+### Debug Proxy Errors
+
+```bash
+# Cek error log Nginx
+sudo tail -f /var/log/nginx/error.log
+
+# Cek access log
+sudo tail -f /var/log/nginx/access.log
+
+# Cek log spesifik domain
+sudo tail -f /var/log/nginx/app.domain.com-error.log
+```
+
+### Common Proxy Errors
+
+| Error | Penyebab | Solusi |
+|-------|----------|--------|
+| `502 Bad Gateway` | Backend tidak berjalan | Pastikan aplikasi backend running di port yang benar |
+| `504 Gateway Timeout` | Backend terlalu lambat | Naikkan `proxy_read_timeout` |
+| `Connection refused` | Port salah atau firewall | Cek port dan firewall rules |
+| `upstream timed out` | Backend hang | Restart aplikasi backend |
+
+<Callout type="info">
+**Tips**: Gunakan `proxy_buffering off;` jika aplikasi kamu mengirim streaming response atau Server-Sent Events (SSE).
+</Callout>
+
+<Callout type="warning">
+Pastikan aplikasi backend hanya listen di `localhost` atau `127.0.0.1`, tidak di `0.0.0.0`, untuk keamanan. Biarkan Nginx yang handle external traffic.
+</Callout>
