@@ -1,19 +1,20 @@
 ---
 title: Nginx
-description: Panduan instalasi dan konfigurasi Nginx Web Server.
-keywords: nginx, web server, reverse proxy, konfigurasi nginx, ssl, https, ubuntu, linux
+description: Panduan modern instalasi dan konfigurasi Nginx Web Server dengan best practices terbaru.
+keywords: nginx, web server, reverse proxy, konfigurasi nginx, ssl, https, http2, http3, ubuntu, linux
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
+import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
 
 # Nginx Web Server
 
-Nginx adalah web server tercepat dan paling populer yang digunakan untuk hosting website, reverse proxy, load balancing, dan HTTP caching.
+Nginx adalah web server berkinerja tinggi yang digunakan untuk hosting website, reverse proxy, load balancing, dan HTTP caching. Dokumentasi ini menggunakan syntax modern dan best practices terbaru.
 
-## 🚀 Instalasi & Service
+## 🚀 Instalasi
 
-Gunakan perintah berikut untuk menginstal Nginx pada sistem berbasis Ubuntu/Debian:
-
+<Tabs items={['Ubuntu/Debian', 'CentOS/RHEL', 'Arch Linux']}>
+  <Tab value="Ubuntu/Debian">
 ```bash
 # Update repository
 sudo apt update && sudo apt upgrade -y
@@ -21,458 +22,894 @@ sudo apt update && sudo apt upgrade -y
 # Install Nginx
 sudo apt install nginx -y
 
-# Kelola Service Nginx
-sudo systemctl start nginx
-sudo systemctl enable nginx
+# Start dan enable service
+sudo systemctl enable --now nginx
 sudo systemctl status nginx
 ```
+  </Tab>
+  <Tab value="CentOS/RHEL">
+```bash
+# Install Nginx
+sudo dnf install nginx -y
+
+# Start dan enable service
+sudo systemctl enable --now nginx
+sudo systemctl status nginx
+```
+  </Tab>
+  <Tab value="Arch Linux">
+```bash
+# Install Nginx
+sudo pacman -S nginx
+
+# Start dan enable service
+sudo systemctl enable --now nginx
+sudo systemctl status nginx
+```
+  </Tab>
+</Tabs>
 
 ## 🛡️ Konfigurasi Firewall
 
-Jika kamu menggunakan UFW, pastikan untuk mengizinkan trafik HTTP dan HTTPS:
-
 ```bash
+# Untuk UFW (Ubuntu/Debian)
 sudo ufw allow 'Nginx Full'
-```
 
-## ⚙️ Konfigurasi Server Block
+# Atau manual
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
 
-Server block (seperti Virtual Hosts di Apache) memungkinkan kamu menjalankan lebih dari satu website dalam satu server.
-
-### Konfigurasi Dasar (HTTP & HTTPS)
-
-Berikut adalah contoh konfigurasi standar untuk domain `domain_name.site`:
-
-```nginx title="/etc/nginx/sites-available/domain_name.site"
-server {
-    listen 80;
-    server_name domain_name.site www.domain_name.site;
-
-    # Root directory
-    root /var/www/domain_name.site;
-    index index.php index.html index.htm;
-
-    # Try files
-    location / {
-        try_files $uri $uri/ /index.php?$query_string;
-    }
-
-    # PHP-FPM
-    location ~ \.php$ {
-        include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:/var/run/php/php8.5-fpm.sock;
-    }
-
-    # Deny access to hidden files
-    location ~ /\.ht {
-        deny all;
-    }
-
-    # Redirect ke HTTPS
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
-
-    server_name domain_name.site www.domain_name.site;
-
-    root /var/www/domain_name.site;
-    index index.php index.html index.htm;
-
-    # SSL Certificate
-    ssl_certificate /etc/nginx/ssl/domain_name.site/fullchain.pem;
-    ssl_certificate_key /etc/nginx/ssl/domain_name.site/privkey.key;
-
-    ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_prefer_server_ciphers on;
-
-    location / {
-        try_files $uri $uri/ /index.php?$query_string;
-    }
-
-    # PHP-FPM
-    location ~ \.php$ {
-        include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:/var/run/php/php8.5-fpm.sock;
-    }
-
-    # Deny access to hidden files
-    location ~ /\.ht {
-        deny all;
-    }
-}
-```
-
-## ✨ Versi Ringkas (Optimized)
-
-Ini adalah versi yang lebih bersih dan modern, menggabungkan HTTP redirect dan HTTPS block dengan security header tambahan.
-
-```nginx title="/etc/nginx/sites-available/domain_name.site"
-# Redirect semua HTTP ke HTTPS
-server {
-    listen 80;
-    listen [::]:80;
-    server_name domain_name.site www.domain_name.site;
-
-    return 301 https://$host$request_uri;
-}
-
-# Server utama HTTPS
-server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
-    server_name domain_name.site www.domain_name.site;
-
-    root /var/www/domain_name.site;
-    index index.php index.html index.htm;
-
-    # Sertifikat SSL
-    ssl_certificate /etc/nginx/ssl/domain_name.site.pem;
-    ssl_certificate_key /etc/nginx/ssl/domain_name.site.key;
-
-    ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_prefer_server_ciphers on;
-
-    # Security Headers
-    add_header X-Frame-Options "SAMEORIGIN";
-    add_header X-Content-Type-Options "nosniff";
-    add_header X-XSS-Protection "1; mode=block";
-
-    location / {
-        try_files $uri $uri/ /index.php?$query_string;
-    }
-
-    location ~ \.php$ {
-        include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:/var/run/php/php8.5-fpm.sock;
-    }
-
-    location ~ /\.ht {
-        deny all;
-    }
-}
-```
-
-## 🛠️ Aktivasi & Verifikasi
-
-Setelah membuat file konfigurasi, aktifkan dengan membuat symbolic link dan memuat ulang Nginx:
-
-```bash
-# Aktifkan konfigurasi
-sudo ln -s /etc/nginx/sites-available/domain_name.site /etc/nginx/sites-enabled/
-
-# Cek apakah ada error syntax
-sudo nginx -t
-
-# Muat ulang Nginx jika tidak ada error
-sudo systemctl reload nginx
-```
-
-<Callout type="warning">
-Pastikan path `fastcgi_pass` sesuai dengan versi PHP yang kamu gunakan (contoh: `php8.5-fpm.sock`).
-</Callout>
-
-## 🛠️ Memberi hak akses ke www-data
-
-```bash
-sudo chmod -R 755 /var/www/domain_name.site
-sudo chown -R www-data:www-data /var/www/domain_name.site
+# Untuk firewalld (CentOS/RHEL)
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --permanent --add-service=https
+sudo firewall-cmd --reload
 ```
 
 ---
 
-## 🔄 Konfigurasi Virtual Host dengan Reverse Proxy
+## 📁 Struktur Direktori Nginx
 
-Reverse proxy digunakan untuk meneruskan request dari Nginx ke aplikasi backend yang berjalan di port tertentu (seperti Node.js, Python, Go, dll).
+```bash
+/etc/nginx/
+├── nginx.conf              # Main configuration
+├── conf.d/                 # Additional configs (recommended untuk custom)
+├── sites-available/        # Available site configs
+├── sites-enabled/          # Active site configs (symlinks)
+├── snippets/              # Reusable config snippets
+└── ssl/                   # SSL certificates
 
-### Proxy ke Aplikasi Backend (Node.js/Express)
+/var/www/                  # Default web root
+/var/log/nginx/           # Log files
+```
 
-Contoh konfigurasi untuk aplikasi yang berjalan di `localhost:3000`:
+---
 
-```nginx title="/etc/nginx/sites-available/app.domain.com"
-# Redirect HTTP ke HTTPS
+## ⚙️ Konfigurasi Modern Static Website
+
+Konfigurasi clean untuk static website dengan HTTP/2 dan HTTP/3 support:
+
+```nginx title="/etc/nginx/sites-available/example.com"
+# HTTP - Redirect ke HTTPS
 server {
     listen 80;
     listen [::]:80;
-    server_name app.domain.com;
-
-    return 301 https://$host$request_uri;
-}
-
-# Server HTTPS dengan Reverse Proxy
-server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
-    server_name app.domain.com;
-
-    # SSL Certificate
-    ssl_certificate /etc/nginx/ssl/app.domain.com/fullchain.pem;
-    ssl_certificate_key /etc/nginx/ssl/app.domain.com/privkey.key;
-
-    ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_prefer_server_ciphers on;
-
-    # Security Headers
-    add_header X-Frame-Options "SAMEORIGIN";
-    add_header X-Content-Type-Options "nosniff";
-    add_header X-XSS-Protection "1; mode=block";
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-
-    # Logging
-    access_log /var/log/nginx/app.domain.com-access.log;
-    error_log /var/log/nginx/app.domain.com-error.log;
-
-    # Proxy ke aplikasi backend
-    location / {
-        proxy_pass http://localhost:3000;
-        proxy_http_version 1.1;
-        
-        # Headers untuk preserve client info
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-Host $host;
-        proxy_set_header X-Forwarded-Port $server_port;
-
-        # WebSocket support (jika diperlukan)
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-
-        # Timeout settings
-        proxy_connect_timeout 60s;
-        proxy_send_timeout 60s;
-        proxy_read_timeout 60s;
-    }
-}
-```
-
-### Proxy dengan Multiple Backends (Load Balancing)
-
-Untuk mendistribusikan traffic ke beberapa instance aplikasi:
-
-```nginx title="/etc/nginx/sites-available/app.domain.com"
-# Definisi upstream (backend servers)
-upstream backend_app {
-    # Metode load balancing: least_conn, ip_hash, atau round-robin (default)
-    least_conn;
+    server_name example.com www.example.com;
     
-    server 127.0.0.1:3000 max_fails=3 fail_timeout=30s;
-    server 127.0.0.1:3001 max_fails=3 fail_timeout=30s;
-    server 127.0.0.1:3002 max_fails=3 fail_timeout=30s;
+    return 301 https://example.com$request_uri;
 }
 
+# HTTPS - Main Server
 server {
-    listen 80;
-    server_name app.domain.com;
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    server_name app.domain.com;
-
-    ssl_certificate /etc/nginx/ssl/app.domain.com/fullchain.pem;
-    ssl_certificate_key /etc/nginx/ssl/app.domain.com/privkey.key;
-
-    location / {
-        proxy_pass http://backend_app;
-        proxy_http_version 1.1;
-        
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-    }
-}
-```
-
-### Proxy dengan Static Assets + API Backend
-
-Kombinasi serve static files dan proxy untuk API:
-
-```nginx title="/etc/nginx/sites-available/fullstack.domain.com"
-server {
-    listen 443 ssl http2;
-    server_name fullstack.domain.com;
-
-    ssl_certificate /etc/nginx/ssl/fullstack.domain.com/fullchain.pem;
-    ssl_certificate_key /etc/nginx/ssl/fullstack.domain.com/privkey.key;
-
-    # Root directory untuk static files (Frontend)
-    root /var/www/fullstack.domain.com/dist;
+    # HTTP/2 dan HTTP/3 (QUIC)
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    http3 on;
+    
+    server_name example.com www.example.com;
+    root /var/www/example.com;
     index index.html;
 
-    # Serve static files dengan caching
+    # SSL Configuration
+    ssl_certificate     /etc/nginx/ssl/example.com/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/example.com/privkey.pem;
+    
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384';
+    
+    # SSL Session
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+    
+    # SSL Stapling
+    ssl_stapling on;
+    ssl_stapling_verify on;
+    ssl_trusted_certificate /etc/nginx/ssl/example.com/chain.pem;
+    resolver 1.1.1.1 1.0.0.1 valid=300s;
+    resolver_timeout 5s;
+
+    # Security Headers
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
+
+    # Hide Nginx version
+    server_tokens off;
+
+    # Logging
+    access_log /var/log/nginx/example.com-access.log;
+    error_log /var/log/nginx/example.com-error.log warn;
+
+    # Gzip Compression
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css text/xml text/javascript 
+               application/json application/javascript application/xml+rss 
+               application/rss+xml font/truetype font/opentype 
+               application/vnd.ms-fontobject image/svg+xml;
+
+    # Main location
     location / {
-        try_files $uri $uri/ /index.html;
-        
-        # Cache static assets
-        location ~* \.(jpg|jpeg|png|gif|ico|css|js|svg|woff|woff2|ttf|eot)$ {
-            expires 1y;
-            add_header Cache-Control "public, immutable";
-        }
+        try_files $uri $uri/ =404;
     }
 
-    # Proxy API requests ke backend
-    location /api/ {
-        proxy_pass http://localhost:4000/;
-        proxy_http_version 1.1;
-        
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-
-        # Disable buffering untuk streaming responses
-        proxy_buffering off;
+    # Cache static assets
+    location ~* \.(jpg|jpeg|png|gif|ico|webp|svg|css|js|woff|woff2|ttf|eot)$ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        access_log off;
     }
 
-    # WebSocket endpoint (jika ada)
-    location /ws {
-        proxy_pass http://localhost:4000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
+    # Deny access to hidden files
+    location ~ /\. {
+        deny all;
+        access_log off;
+        log_not_found off;
     }
 }
 ```
 
-### Proxy dengan Docker Container
+<Callout type="info">
+Directive `http2 on;` adalah syntax baru menggantikan `listen 443 ssl http2;` yang deprecated di Nginx 1.25.1+
+</Callout>
 
-Untuk aplikasi yang berjalan di Docker container:
+---
 
-```nginx title="/etc/nginx/sites-available/docker-app.domain.com"
+## 🐘 Konfigurasi PHP-FPM (Modern)
+
+Untuk website dengan PHP seperti WordPress, Laravel, atau custom PHP app:
+
+```nginx title="/etc/nginx/sites-available/php-app.com"
+# HTTP Redirect
 server {
     listen 80;
-    server_name docker-app.domain.com;
-    return 301 https://$host$request_uri;
+    listen [::]:80;
+    server_name php-app.com www.php-app.com;
+    
+    return 301 https://php-app.com$request_uri;
 }
 
+# HTTPS Main Server
 server {
-    listen 443 ssl http2;
-    server_name docker-app.domain.com;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    
+    server_name php-app.com www.php-app.com;
+    root /var/www/php-app.com/public;
+    index index.php index.html;
 
-    ssl_certificate /etc/nginx/ssl/docker-app.domain.com/fullchain.pem;
-    ssl_certificate_key /etc/nginx/ssl/docker-app.domain.com/privkey.key;
+    # SSL
+    ssl_certificate     /etc/nginx/ssl/php-app.com/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/php-app.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
 
-    # Proxy ke Docker container
+    # Logs
+    access_log /var/log/nginx/php-app.com-access.log;
+    error_log /var/log/nginx/php-app.com-error.log;
+
+    # Security Headers
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+
+    # Main location
     location / {
-        # Gunakan nama container atau IP internal Docker
-        proxy_pass http://app-container:8080;
-        # Atau gunakan Docker network IP
-        # proxy_pass http://172.17.0.2:8080;
-        
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        try_files $uri $uri/ /index.php?$query_string;
+    }
 
-        # Increase timeouts untuk aplikasi yang lambat
-        proxy_connect_timeout 300s;
-        proxy_send_timeout 300s;
-        proxy_read_timeout 300s;
+    # PHP-FPM Handler
+    location ~ \.php$ {
+        try_files $uri =404;
+        fastcgi_split_path_info ^(.+\.php)(/.+)$;
+        fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        include fastcgi_params;
+        
+        # FastCGI cache (opsional)
+        fastcgi_cache_bypass $http_pragma $http_authorization;
+        fastcgi_no_cache $http_pragma $http_authorization;
+    }
+
+    # Deny access to sensitive files
+    location ~ /\.(?!well-known).* {
+        deny all;
+    }
+
+    # Static assets caching
+    location ~* \.(jpg|jpeg|png|gif|ico|css|js|svg|woff|woff2)$ {
+        expires 30d;
+        add_header Cache-Control "public, immutable";
     }
 }
 ```
 
-### Proxy dengan Custom Headers & Rate Limiting
+<Callout type="warning">
+Sesuaikan `php8.3-fpm.sock` dengan versi PHP yang terinstall. Cek dengan: `ls /run/php/`
+</Callout>
 
-Konfigurasi advanced dengan rate limiting dan custom headers:
 
-```nginx title="/etc/nginx/sites-available/api.domain.com"
-# Rate limiting zone
-limit_req_zone $binary_remote_addr zone=api_limit:10m rate=10r/s;
+---
 
-server {
-    listen 443 ssl http2;
-    server_name api.domain.com;
+## 🛠️ Management & Operations
 
-    ssl_certificate /etc/nginx/ssl/api.domain.com/fullchain.pem;
-    ssl_certificate_key /etc/nginx/ssl/api.domain.com/privkey.key;
-
-    # Security headers
-    add_header X-Frame-Options "DENY";
-    add_header X-Content-Type-Options "nosniff";
-    add_header X-XSS-Protection "1; mode=block";
-    add_header Strict-Transport-Security "max-age=31536000" always;
-
-    location / {
-        # Rate limiting: 10 req/sec, burst 20
-        limit_req zone=api_limit burst=20 nodelay;
-
-        proxy_pass http://localhost:5000;
-        proxy_http_version 1.1;
-        
-        # Standard proxy headers
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-
-        # Custom headers
-        proxy_set_header X-Request-ID $request_id;
-        
-        # Hide backend server info
-        proxy_hide_header X-Powered-By;
-        proxy_hide_header Server;
-
-        # Timeout
-        proxy_connect_timeout 30s;
-        proxy_send_timeout 30s;
-        proxy_read_timeout 30s;
-    }
-}
-```
-
-## 🔧 Troubleshooting Proxy
-
-### Cek Status Backend
+### Aktivasi & Reload Konfigurasi
 
 ```bash
-# Cek apakah aplikasi backend berjalan
-sudo netstat -tulpn | grep :3000
+# Buat symbolic link untuk aktivasi
+sudo ln -s /etc/nginx/sites-available/example.com /etc/nginx/sites-enabled/
 
-# Atau gunakan ss
-sudo ss -tlnp | grep :3000
+# Test konfigurasi syntax
+sudo nginx -t
 
-# Test koneksi lokal
-curl http://localhost:3000
+# Reload tanpa downtime
+sudo systemctl reload nginx
+
+# Restart (ada downtime singkat)
+sudo systemctl restart nginx
+
+# Cek status
+sudo systemctl status nginx
 ```
 
-### Debug Proxy Errors
+### Set Permission Web Directory
 
 ```bash
-# Cek error log Nginx
+# Ownership ke www-data
+sudo chown -R www-data:www-data /var/www/example.com
+
+# Permission: 755 untuk direktori, 644 untuk file
+sudo find /var/www/example.com -type d -exec chmod 755 {} \;
+sudo find /var/www/example.com -type f -exec chmod 644 {} \;
+
+# Atau lebih simple
+sudo chmod -R 755 /var/www/example.com
+```
+
+### SSL Certificate dengan Let's Encrypt (Certbot)
+
+```bash
+# Install Certbot
+sudo apt install certbot python3-certbot-nginx -y
+
+# Generate certificate (otomatis konfigurasi Nginx)
+sudo certbot --nginx -d example.com -d www.example.com
+
+# Generate certificate only (manual config)
+sudo certbot certonly --nginx -d example.com -d www.example.com
+
+# Test auto-renewal
+sudo certbot renew --dry-run
+
+# Force renewal
+sudo certbot renew --force-renewal
+
+# List certificates
+sudo certbot certificates
+```
+
+### Troubleshooting Commands
+
+```bash
+# Cek error log real-time
 sudo tail -f /var/log/nginx/error.log
 
 # Cek access log
 sudo tail -f /var/log/nginx/access.log
 
 # Cek log spesifik domain
-sudo tail -f /var/log/nginx/app.domain.com-error.log
+sudo tail -f /var/log/nginx/example.com-error.log
+
+# Cek port yang listen
+sudo ss -tlnp | grep nginx
+# atau
+sudo netstat -tlnp | grep nginx
+
+# Test backend connection
+curl http://127.0.0.1:3000
+
+# Cek Nginx version
+nginx -v
+
+# Cek compiled modules
+nginx -V
+
+# Cek konfigurasi file yang loaded
+sudo nginx -T
 ```
 
-### Common Proxy Errors
+---
 
-| Error | Penyebab | Solusi |
-|-------|----------|--------|
-| `502 Bad Gateway` | Backend tidak berjalan | Pastikan aplikasi backend running di port yang benar |
-| `504 Gateway Timeout` | Backend terlalu lambat | Naikkan `proxy_read_timeout` |
-| `Connection refused` | Port salah atau firewall | Cek port dan firewall rules |
-| `upstream timed out` | Backend hang | Restart aplikasi backend |
+## 🐛 Common Issues & Solutions
 
-<Callout type="info">
-**Tips**: Gunakan `proxy_buffering off;` jika aplikasi kamu mengirim streaming response atau Server-Sent Events (SSE).
-</Callout>
+### 502 Bad Gateway
+
+**Penyebab:**
+- Backend aplikasi tidak running
+- Port salah di `proxy_pass`
+- Firewall blocking internal connection
+
+**Solusi:**
+```bash
+# Cek apakah backend running
+sudo ss -tlnp | grep :3000
+
+# Restart backend app
+sudo systemctl restart your-app
+
+# Test koneksi manual
+curl http://127.0.0.1:3000
+```
+
+### 504 Gateway Timeout
+
+**Penyebab:**
+- Backend terlalu lambat merespons
+- Timeout terlalu pendek
+
+**Solusi:**
+```nginx
+# Naikkan timeout di config
+location / {
+    proxy_connect_timeout 120s;
+    proxy_send_timeout    120s;
+    proxy_read_timeout    120s;
+}
+```
+
+### Permission Denied
+
+**Penyebab:**
+- SELinux blocking (CentOS/RHEL)
+- File permission salah
+
+**Solusi:**
+```bash
+# Untuk SELinux
+sudo setsebool -P httpd_can_network_connect 1
+
+# Fix permission
+sudo chown -R www-data:www-data /var/www/
+sudo chmod -R 755 /var/www/
+```
+
+### WebSocket Connection Failed
+
+**Penyebab:**
+- Missing Upgrade headers
+- Proxy buffering enabled
+
+**Solusi:**
+```nginx
+# Tambahkan di http block
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+# Di location block
+location /ws {
+    proxy_pass http://backend;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade    $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_buffering off;
+}
+```
+
+---
+
+## 📊 Performance Optimization
+
+### Nginx Main Config (`/etc/nginx/nginx.conf`)
+
+```nginx
+user www-data;
+worker_processes auto;
+worker_rlimit_nofile 65535;
+pid /run/nginx.pid;
+
+events {
+    worker_connections 4096;
+    use epoll;
+    multi_accept on;
+}
+
+http {
+    # Basic Settings
+    sendfile on;
+    tcp_nopush on;
+    tcp_nodelay on;
+    types_hash_max_size 2048;
+    server_tokens off;
+    
+    client_max_body_size 50M;
+    client_body_buffer_size 128k;
+    
+    keepalive_timeout 65;
+    keepalive_requests 100;
+    
+    # MIME
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+
+    # Logging
+    access_log /var/log/nginx/access.log;
+    error_log /var/log/nginx/error.log warn;
+
+    # Gzip
+    gzip on;
+    gzip_vary on;
+    gzip_comp_level 6;
+    gzip_min_length 1024;
+    gzip_proxied any;
+    gzip_types
+        text/plain
+        text/css
+        text/xml
+        text/javascript
+        application/json
+        application/javascript
+        application/xml+rss
+        application/atom+xml
+        image/svg+xml;
+
+    # Brotli (requires ngx_brotli module)
+    # brotli on;
+    # brotli_comp_level 6;
+    # brotli_types text/plain text/css text/xml text/javascript application/json application/javascript application/xml+rss;
+
+    # Rate Limiting Zones
+    limit_req_zone $binary_remote_addr zone=general:10m rate=10r/s;
+    limit_conn_zone $binary_remote_addr zone=conn_limit:10m;
+
+    # WebSocket upgrade map
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      close;
+    }
+
+    # Include configs
+    include /etc/nginx/conf.d/*.conf;
+    include /etc/nginx/sites-enabled/*;
+}
+```
+
+### FastCGI Caching (untuk PHP)
+
+```nginx
+# Di http block
+fastcgi_cache_path /var/cache/nginx/fastcgi 
+                   levels=1:2 
+                   keys_zone=PHPCACHE:100m 
+                   inactive=60m 
+                   max_size=1g;
+
+# Di server block
+location ~ \.php$ {
+    fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+    fastcgi_index index.php;
+    include fastcgi_params;
+    
+    # FastCGI Cache
+    fastcgi_cache PHPCACHE;
+    fastcgi_cache_valid 200 60m;
+    fastcgi_cache_bypass $http_pragma $http_authorization;
+    fastcgi_no_cache $http_pragma $http_authorization;
+    
+    add_header X-FastCGI-Cache $upstream_cache_status;
+}
+```
+
+### Proxy Caching
+
+```nginx
+# Di http block
+proxy_cache_path /var/cache/nginx/proxy
+                 levels=1:2
+                 keys_zone=PROXYCACHE:100m
+                 max_size=1g
+                 inactive=60m
+                 use_temp_path=off;
+
+# Di location block
+location / {
+    proxy_pass http://backend;
+    
+    proxy_cache PROXYCACHE;
+    proxy_cache_valid 200 10m;
+    proxy_cache_valid 404 1m;
+    proxy_cache_bypass $http_pragma;
+    proxy_no_cache $http_pragma;
+    
+    add_header X-Proxy-Cache $upstream_cache_status;
+}
+```
+
+---
+
+## 📚 Best Practices Summary
+
+✅ **Security:**
+- Selalu gunakan HTTPS dengan TLS 1.2+
+- Tambahkan security headers (HSTS, CSP, X-Frame-Options)
+- Hide Nginx version dengan `server_tokens off;`
+- Implementasi rate limiting
+- Gunakan fail2ban untuk block brute force
+
+✅ **Performance:**
+- Enable gzip/brotli compression
+- Gunakan HTTP/2 atau HTTP/3
+- Implementasi caching (FastCGI, Proxy, Static)
+- Set proper cache headers untuk static assets
+- Gunakan keepalive connections
+
+✅ **Maintainability:**
+- Gunakan syntax modern (`http2 on;` bukan `listen 443 ssl http2;`)
+- Pisahkan konfigurasi per-site di `sites-available/`
+- Gunakan `upstream` untuk backend management
+- Tambahkan comment di config yang complex
+- Version control untuk config files
+
+✅ **Monitoring:**
+- Setup proper logging per-site
+- Monitor error logs regularly
+- Gunakan monitoring tools (Prometheus + nginx-exporter)
+- Setup alerting untuk downtime
 
 <Callout type="warning">
-Pastikan aplikasi backend hanya listen di `localhost` atau `127.0.0.1`, tidak di `0.0.0.0`, untuk keamanan. Biarkan Nginx yang handle external traffic.
+**Breaking Changes di Nginx 1.25.1+:**
+- `listen 443 ssl http2;` deprecated, gunakan `http2 on;`
+- `ssl_prefer_server_ciphers on;` deprecated untuk TLS 1.3, gunakan `off`
 </Callout>
+
+<Callout type="info">
+**Referensi Lengkap:**
+- [Nginx Official Docs](https://nginx.org/en/docs/)
+- [Mozilla SSL Config Generator](https://ssl-config.mozilla.org/)
+- [Nginx Config Tool](https://www.digitalocean.com/community/tools/nginx)
+</Callout>
+
+---
+
+## 🔄 Reverse Proxy (Modern Configuration)
+
+Reverse proxy untuk aplikasi backend seperti Node.js, Python, Go, atau Docker containers.
+
+### Basic Reverse Proxy
+
+```nginx title="/etc/nginx/sites-available/app.example.com"
+# HTTP Redirect
+server {
+    listen 80;
+    listen [::]:80;
+    server_name app.example.com;
+    
+    return 301 https://$host$request_uri;
+}
+
+# HTTPS Reverse Proxy
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    
+    server_name app.example.com;
+
+    # SSL
+    ssl_certificate     /etc/nginx/ssl/app.example.com/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/app.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+
+    # Security Headers
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+
+    # Logs
+    access_log /var/log/nginx/app.example.com-access.log;
+    error_log /var/log/nginx/app.example.com-error.log;
+
+    # Proxy to backend
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        
+        # Essential proxy headers
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Forwarded-Port  $server_port;
+
+        # WebSocket support
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+
+        # Timeouts
+        proxy_connect_timeout 60s;
+        proxy_send_timeout    60s;
+        proxy_read_timeout    60s;
+        
+        # Buffering
+        proxy_buffering off;
+        proxy_request_buffering off;
+    }
+}
+```
+
+### Upstream dengan Load Balancing
+
+```nginx title="/etc/nginx/sites-available/app.example.com"
+# WebSocket upgrade map (di luar server block)
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+# Upstream definition
+upstream backend_servers {
+    least_conn;  # or: ip_hash, random, hash $request_uri consistent
+    
+    server 127.0.0.1:3000 max_fails=3 fail_timeout=30s weight=1;
+    server 127.0.0.1:3001 max_fails=3 fail_timeout=30s weight=1;
+    server 127.0.0.1:3002 max_fails=3 fail_timeout=30s weight=2;
+    
+    # Keepalive connections
+    keepalive 32;
+    keepalive_requests 100;
+    keepalive_timeout 60s;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    
+    server_name app.example.com;
+
+    # SSL
+    ssl_certificate     /etc/nginx/ssl/app.example.com/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/app.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://backend_servers;
+        proxy_http_version 1.1;
+        
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        # WebSocket
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        
+        # Keepalive
+        proxy_set_header Connection "";
+    }
+}
+```
+
+### Proxy dengan Static Assets + API
+
+Frontend static + Backend API dalam satu domain:
+
+```nginx title="/etc/nginx/sites-available/fullstack.example.com"
+upstream api_backend {
+    server 127.0.0.1:4000;
+    keepalive 16;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    
+    server_name fullstack.example.com;
+
+    # SSL
+    ssl_certificate     /etc/nginx/ssl/fullstack.example.com/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/fullstack.example.com/privkey.pem;
+
+    # Frontend static files
+    root /var/www/fullstack.example.com/dist;
+    index index.html;
+
+    # Security Headers
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+
+    # Frontend - SPA routing
+    location / {
+        try_files $uri $uri/ /index.html;
+        
+        # Cache HTML - short
+        location ~* \.html$ {
+            expires 1h;
+            add_header Cache-Control "public, must-revalidate";
+        }
+        
+        # Cache static assets - long
+        location ~* \.(jpg|jpeg|png|gif|ico|webp|svg|css|js|woff|woff2|ttf)$ {
+            expires 1y;
+            add_header Cache-Control "public, immutable";
+            access_log off;
+        }
+    }
+
+    # API Backend
+    location /api/ {
+        proxy_pass http://api_backend/;
+        proxy_http_version 1.1;
+        
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        
+        # No caching for API
+        add_header Cache-Control "no-store, no-cache, must-revalidate";
+        expires 0;
+        
+        # Disable buffering for streaming
+        proxy_buffering off;
+    }
+
+    # WebSocket endpoint
+    location /ws {
+        proxy_pass http://api_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host       $host;
+    }
+}
+```
+
+### Proxy untuk Docker Containers
+
+```nginx title="/etc/nginx/sites-available/docker.example.com"
+upstream docker_app {
+    # Docker container name (requires custom network)
+    server app-container:8080;
+    
+    # Atau gunakan host.docker.internal untuk Docker Desktop
+    # server host.docker.internal:8080;
+    
+    keepalive 8;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    
+    server_name docker.example.com;
+
+    # SSL
+    ssl_certificate     /etc/nginx/ssl/docker.example.com/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/docker.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://docker_app;
+        proxy_http_version 1.1;
+        
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        
+        # Longer timeouts untuk aplikasi heavy
+        proxy_connect_timeout 300s;
+        proxy_send_timeout    300s;
+        proxy_read_timeout    300s;
+    }
+}
+```
+
+<Callout type="info">
+Map `$connection_upgrade` di definisikan di level `http {}` atau di file terpisah yang di-include. Ini lebih efisien daripada inline di setiap location.
+</Callout>
+
+---
+
+## 🔒 Rate Limiting & Security
+
+```nginx title="/etc/nginx/conf.d/rate-limit.conf"
+# Define rate limit zones (di http block)
+limit_req_zone $binary_remote_addr zone=general:10m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=api:10m rate=5r/s;
+limit_req_zone $binary_remote_addr zone=login:10m rate=3r/m;
+
+# Connection limiting
+limit_conn_zone $binary_remote_addr zone=conn_limit:10m;
+```
+
+```nginx title="/etc/nginx/sites-available/api.example.com"
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    
+    server_name api.example.com;
+
+    # SSL
+    ssl_certificate     /etc/nginx/ssl/api.example.com/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/api.example.com/privkey.pem;
+
+    # Security Headers
+    add_header X-Frame-Options "DENY" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
+
+    # Hide server info
+    server_tokens off;
+    more_clear_headers Server;
+
+    # General API endpoints
+    location / {
+        limit_req zone=api burst=10 nodelay;
+        limit_conn conn_limit 10;
+        
+        proxy_pass http://127.0.0.1:5000;
+        proxy_http_version 1.1;
+        
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        # Hide backend headers
+        proxy_hide_header X-Powered-By;
+        proxy_hide_header Server;
+    }
+
+    # Stricter rate limit untuk login
+    location /auth/login {
+        limit_req zone=login burst=5 nodelay;
+        
+        proxy_pass http://127.0.0.1:5000;
+        proxy_http_version 1.1;
+        
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
