@@ -32,8 +32,11 @@ Jika kamu ingin mengatur password `root` dan mengamankan database:
 sudo mysql
 
 # Jalankan perintah SQL ini
-ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY 'password_kamu';
+ALTER USER 'root'@'localhost'
+IDENTIFIED WITH caching_sha2_password BY 'password_baru';
+
 FLUSH PRIVILEGES;
+
 EXIT;
 ```
 
